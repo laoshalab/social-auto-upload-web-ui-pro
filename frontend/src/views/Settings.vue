@@ -12,7 +12,7 @@
       <div class="setting-row">
         <div class="setting-info">
           <span class="setting-label">HTTP 代理地址</span>
-          <span class="setting-desc">登录、校验和发布时，所有平台的浏览器都走此代理，打开前会先确认代理可用。留空则直连</span>
+          <span class="setting-desc">登录、校验和发布时，所有平台的浏览器都走此代理。上次填过的地址会留在框里，可直接测试连接。留空则直连</span>
         </div>
         <div class="setting-control">
           <el-input
@@ -22,6 +22,7 @@
             clearable
           />
           <el-button :loading="proxyTesting" @click="testProxy">测试连接</el-button>
+          <el-button type="primary" :loading="proxySaving" @click="saveProxy">保存</el-button>
         </div>
       </div>
       <p v-if="proxyTest.msg" class="proxy-test-line" :class="{ ok: proxyTest.ok }">{{ proxyTest.msg }}</p>
@@ -444,8 +445,39 @@ const handleClearCache = async (target) => {
   }
 }
 
+const PROXY_URL_KEY = 'sau_proxy_url'
+
+function rememberedProxy() {
+  try {
+    return (localStorage.getItem(PROXY_URL_KEY) || '').trim()
+  } catch {
+    return ''
+  }
+}
+
+function rememberProxy(url) {
+  const value = (url || '').trim()
+  try {
+    if (value) localStorage.setItem(PROXY_URL_KEY, value)
+  } catch {
+    /* 隐私模式写不进时，仍用当前输入 */
+  }
+  return value
+}
+
+function storeProxy(url) {
+  const value = (url || '').trim()
+  try {
+    if (value) localStorage.setItem(PROXY_URL_KEY, value)
+    else localStorage.removeItem(PROXY_URL_KEY)
+  } catch {
+    /* 隐私模式写不进时，仍用当前输入 */
+  }
+  return value
+}
+
 const settings = reactive({
-  proxyUrl: '',
+  proxyUrl: rememberedProxy(),
   autoFillTitle: true,
   autoSaveDraft: true,
   autoSaveInterval: 10,
@@ -459,11 +491,13 @@ const settings = reactive({
 })
 
 const proxyTesting = ref(false)
+const proxySaving = ref(false)
 const proxyTest = reactive({ ok: false, msg: '' })
 
-watch(() => settings.proxyUrl, () => {
+watch(() => settings.proxyUrl, (url) => {
   proxyTest.ok = false
   proxyTest.msg = ''
+  rememberProxy(url)
 })
 
 async function testProxy() {
@@ -479,12 +513,31 @@ async function testProxy() {
     const ip = res.data?.ip || ''
     proxyTest.ok = true
     proxyTest.msg = ip ? `连接成功，出口 IP：${ip}` : '连接成功'
+    rememberProxy(proxyUrl)
     ElMessage.success(proxyTest.msg)
   } catch (e) {
     proxyTest.ok = false
     proxyTest.msg = e.message || '连接失败'
   } finally {
     proxyTesting.value = false
+  }
+}
+
+async function saveProxy() {
+  const proxyUrl = storeProxy(settings.proxyUrl)
+  settings.proxyUrl = proxyUrl
+  proxySaving.value = true
+  try {
+    const res = await settingsApi.updateSettings({ proxyUrl })
+    if (res.code !== 200) {
+      ElMessage.error(res.msg || '代理保存失败')
+      return
+    }
+    ElMessage.success(proxyUrl ? '代理已保存' : '已保存为直连')
+  } catch (e) {
+    ElMessage.error(e.message || '代理保存失败')
+  } finally {
+    proxySaving.value = false
   }
 }
 
@@ -530,7 +583,13 @@ const fetchSettings = async () => {
   try {
     const res = await settingsApi.getSettings()
     if (res.code === 200 && res.data) {
-      if (res.data.proxyUrl !== undefined) settings.proxyUrl = res.data.proxyUrl
+      const savedProxy = (res.data.proxyUrl || '').trim()
+      if (savedProxy) {
+        settings.proxyUrl = savedProxy
+        rememberProxy(savedProxy)
+      } else if (!settings.proxyUrl) {
+        settings.proxyUrl = rememberedProxy()
+      }
       if (res.data.autoFillTitle !== undefined) settings.autoFillTitle = res.data.autoFillTitle
       if (res.data.autoSaveDraft !== undefined) settings.autoSaveDraft = res.data.autoSaveDraft
       if (res.data.autoSaveInterval !== undefined) settings.autoSaveInterval = res.data.autoSaveInterval
@@ -587,6 +646,7 @@ const handleSave = async () => {
       appStore.setAutoSaveInterval(settings.autoSaveInterval)
       appStore.setAccountCheckMode(settings.accountCheckMode)
       localStorage.setItem('global_user_email', settings.feedbackEmail || '')
+      storeProxy(settings.proxyUrl)
       ElMessage.success('设置已保存')
     } else {
       ElMessage.error(res.msg || '保存失败')
