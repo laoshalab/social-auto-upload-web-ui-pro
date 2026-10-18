@@ -621,7 +621,13 @@ class BilibiliPlatform(BasePlatform):
             try:
                 page = await context.new_page()
                 logger.info(f"[上传视频] 开始上传视频: {title}")
-                await page.goto(BILIBILI_UPLOAD_URL)
+                # 投稿页有持续的统计请求，默认等到 load 经常超过 30 秒。
+                # DOM 就绪即可，后面再等上传入口出现。
+                await page.goto(
+                    BILIBILI_UPLOAD_URL,
+                    wait_until="domcontentloaded",
+                    timeout=60000,
+                )
                 await page.wait_for_url(
                     "**/platform/upload/**", timeout=30000
                 )

@@ -154,9 +154,14 @@ async def _fetch_collections_via_browser(cookie_file: str) -> dict:
             # 1. 打开 B 站视频上传页
             logger.info("[合集列表] 打开 B 站视频上传页...")
             try:
-                await page.goto(_BILI_UPLOAD_URL, timeout=30000)
-                await page.wait_for_load_state("domcontentloaded", timeout=15000)
-                await asyncio.sleep(2)
+                await page.goto(
+                    _BILI_UPLOAD_URL,
+                    wait_until="domcontentloaded",
+                    timeout=60000,
+                )
+                await page.locator("div.bcc-upload-wrapper").wait_for(
+                    state="attached", timeout=15000
+                )
             except Exception as e:
                 logger.info(f"[合集列表] 页面加载(非致命): {e}")
 
